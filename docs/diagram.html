@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>How a question is answered on AMD Loom</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper: #f5f5f5; --color-paper-2: #ececec;
+      --color-ink: #2d3142; --color-muted: #4f5d75; --color-soft: #5a6580;
+      --color-rule: rgba(45,49,66,0.12);
+      --color-accent: #bf4520; --color-accent-tint: rgba(191,69,32,0.08);
+      --color-link: #2e5aa8;
+      --font-sans: 'Geist', system-ui, sans-serif;
+      --font-serif: 'Instrument Serif', serif;
+      --font-mono: 'Geist Mono', ui-monospace, monospace;
+    }
+    body { font-family: var(--font-sans); background: var(--color-paper); min-height: 100vh; padding: 3rem 2rem; color: var(--color-ink); }
+    .container { max-width: 1240px; margin: 0 auto; }
+    .header { margin-bottom: 2.5rem; }
+    .header-eyebrow { font-family: var(--font-mono); font-size: 0.8rem; font-weight: 500; letter-spacing: 0.16em; text-transform: uppercase; color: var(--color-muted); margin-bottom: 0.75rem; }
+    h1 { font-family: var(--font-serif); font-size: clamp(2rem, 3vw + 1.2rem, 3rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.1; margin-bottom: 0.75rem; }
+    .subtitle { font-size: 1.15rem; line-height: 1.6; color: var(--color-muted); max-width: 66ch; }
+    .diagram-container { background: var(--color-paper-2); border-radius: 8px; border: 1px solid var(--color-rule); padding: 1.5rem; overflow-x: auto; }
+    svg { width: 100%; min-width: 1040px; display: block; }
+    .cards { display: grid; grid-template-columns: 1.2fr 1fr 0.8fr; gap: 1rem; margin-top: 1.5rem; }
+    @media (max-width: 860px) { .cards { grid-template-columns: 1fr; } }
+    .card { background: #fff; border-radius: 6px; border: 1px solid var(--color-rule); padding: 1.4rem; }
+    .card .eyebrow { font-family: var(--font-mono); font-size: 0.66rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--color-muted); margin-bottom: 0.6rem; }
+    .card-header { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 1rem; padding-bottom: 1rem; border-bottom: 1px solid rgba(45,49,66,0.08); }
+    .card-dot { width: 8px; height: 8px; border-radius: 50%; }
+    .card-dot.ink { background: var(--color-ink); } .card-dot.muted { background: var(--color-muted); } .card-dot.coral { background: var(--color-accent); }
+    .card h3 { font-size: 1.05rem; font-weight: 600; letter-spacing: -0.005em; }
+    .card p, .card ul { color: var(--color-muted); font-size: 0.98rem; line-height: 1.6; }
+    .card ul { list-style: none; }
+    .card li { margin-bottom: 0.45rem; padding-left: 1rem; position: relative; }
+    .card li::before { content: '—'; position: absolute; left: 0; color: rgba(45,49,66,0.25); }
+    .card b { color: var(--color-ink); font-weight: 600; }
+    .footer { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid rgba(45,49,66,0.10); font-family: var(--font-mono); font-size: 0.8rem; letter-spacing: 0.06em; color: var(--color-soft); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <p class="header-eyebrow">Strix Halo · T-Decision-1-9B on Loom</p>
+      <h1>How a question is answered on AMD Loom</h1>
+      <p class="subtitle">A question travels down the stack: the service builds the prompt exactly the way the model's vendor does, the library places it in a prefill pass, and the Loom runtime runs the package's program on the GPU. A logit row comes back up; the service turns it into label probabilities and an answer. The tag on each layer says whose it is and what we changed.</p>
+    </div>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1040 700" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="diagram-title diagram-desc">
+        <title id="diagram-title">How a question is answered on AMD Loom</title>
+        <desc id="diagram-desc">A six-layer stack on a Strix Halo machine that a judge question passes through: a Python service, the libloom_text_embed library, the Loom runtime, the judge package, 32 Qwen3.5 layers with a bidirectional mask in the full-attention layers, and the GPU with the weights; a logit row comes back up.</desc>
+        <defs>
+          <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+            <circle cx="1" cy="1" r="0.9" fill="rgba(45,49,66,0.10)"/>
+          </pattern>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <rect width="100%" height="100%" fill="url(#dots)" opacity="0.55"/>
+
+        <!-- Zone: the machine -->
+        <rect x="40" y="40" width="960" height="584" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.20)" stroke-width="0.8" stroke-dasharray="4,4"/>
+        <rect x="56" y="43" width="172" height="14" fill="#f5f5f5"/>
+        <text x="142" y="53" fill="rgba(45,49,66,0.45)" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.12em">STRIX HALO</text>
+
+        <!-- Question down (left), logits up (right) -->
+        <path d="M 120,88 V 554 Q 120,562 128,562 H 158" fill="none" stroke="#2e5aa8" stroke-width="1.4" marker-end="url(#arrow-link)"/>
+        <path d="M 882,562 H 932 Q 940,562 940,554 V 90" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+        <rect x="88" y="66" width="64" height="16" rx="2" fill="#f5f5f5"/>
+        <text x="120" y="78" fill="#2e5aa8" font-size="9.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">QUESTION</text>
+        <rect x="56" y="332" width="56" height="16" rx="2" fill="#f5f5f5"/>
+        <text x="84" y="344" fill="#2e5aa8" font-size="9.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">TOKENS</text>
+        <rect x="912" y="66" width="56" height="16" rx="2" fill="#f5f5f5"/>
+        <text x="940" y="78" fill="#4f5d75" font-size="9.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">ANSWER</text>
+        <rect x="944" y="332" width="52" height="16" rx="2" fill="#f5f5f5"/>
+        <text x="970" y="344" fill="#4f5d75" font-size="9.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">LOGITS</text>
+
+        <!-- Stack edges -->
+        <line x1="160" y1="96" x2="880" y2="96" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+        <line x1="160" y1="600" x2="880" y2="600" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+
+        <!-- 01 Service -->
+        <rect x="160" y="96" width="720" height="84" fill="#ffffff"/>
+        <line x1="160" y1="180" x2="880" y2="180" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+        <text x="176" y="126" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" letter-spacing="0.12em">01</text>
+        <text x="204" y="126" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', sans-serif">Judge service · Python</text>
+        <text x="204" y="148" fill="#4f5d75" font-size="11" font-family="'Geist Mono', monospace">vendor's _plan: chat template, tokens, label ids — imported unchanged</text>
+        <text x="204" y="166" fill="#4f5d75" font-size="11" font-family="'Geist Mono', monospace">scheduler: arrival order, up to 4 questions / 6,144 tokens a pass · _answer</text>
+        <rect x="828" y="112" width="40" height="18" rx="2" fill="transparent" stroke="rgba(45,49,66,0.45)" stroke-width="0.8"/>
+        <text x="848" y="124.5" fill="#2d3142" font-size="9.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">OURS</text>
+
+        <!-- 02 Library -->
+        <rect x="160" y="180" width="720" height="84" fill="#f5f5f5"/>
+        <line x1="160" y1="264" x2="880" y2="264" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+        <text x="176" y="210" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" letter-spacing="0.12em">02</text>
+        <text x="204" y="210" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', sans-serif">libloom_text_embed · C, via ctypes</text>
+        <text x="204" y="232" fill="#4f5d75" font-size="11" font-family="'Geist Mono', monospace">row_begin: KV pages per row, waits out DEFERRED · rows_prefill: one epoch</text>
+        <text x="204" y="250" fill="#4f5d75" font-size="11" font-family="'Geist Mono', monospace">row_logits: the question's logit row · trim_idle: workspace back after a pass</text>
+        <rect x="804" y="196" width="64" height="18" rx="2" fill="transparent" stroke="rgba(45,49,66,0.45)" stroke-width="0.8"/>
+        <text x="836" y="208.5" fill="#2d3142" font-size="9.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">OUR FORK</text>
+
+        <!-- 03 Runtime -->
+        <rect x="160" y="264" width="720" height="84" fill="#ececec"/>
+        <line x1="160" y1="348" x2="880" y2="348" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+        <text x="176" y="294" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" letter-spacing="0.12em">03</text>
+        <text x="204" y="294" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', sans-serif">Loom runtime · AMD hrx-system, SDK 0.3.0</text>
+        <text x="204" y="316" fill="#4f5d75" font-size="11" font-family="'Geist Mono', monospace">memory pool with a 16 GB budget · workspace admission (residency)</text>
+        <text x="204" y="334" fill="#4f5d75" font-size="11" font-family="'Geist Mono', monospace">runs the package's programs on the GPU</text>
+        <rect x="752" y="280" width="116" height="18" rx="2" fill="transparent" stroke="rgba(45,49,66,0.22)" stroke-width="0.8" stroke-dasharray="3,2"/>
+        <text x="810" y="292.5" fill="#5a6580" font-size="9.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">UPSTREAM, AS IS</text>
+
+        <!-- 04 Package -->
+        <rect x="160" y="348" width="720" height="84" fill="#f5f5f5"/>
+        <text x="176" y="378" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" letter-spacing="0.12em">04</text>
+        <text x="204" y="378" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', sans-serif">Judge package · llm.loom program</text>
+        <text x="204" y="400" fill="#4f5d75" font-size="11" font-family="'Geist Mono', monospace">6,144-token epoch · 8,192-token KV pool · 4 rows · no split-K buffer (−1.5 GiB)</text>
+        <text x="204" y="418" fill="#4f5d75" font-size="11" font-family="'Geist Mono', monospace">reads the judge's GGUF: fused attn_qkv_gate and ssm_beta_alpha, BF16 head</text>
+        <rect x="800" y="364" width="68" height="18" rx="2" fill="transparent" stroke="rgba(45,49,66,0.45)" stroke-width="0.8"/>
+        <text x="834" y="376.5" fill="#2d3142" font-size="9.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">OUR BUILD</text>
+
+        <!-- 05 Model layers (FOCAL) -->
+        <rect x="160" y="432" width="720" height="84" fill="rgba(191,69,32,0.08)"/>
+        <rect x="160" y="432" width="720" height="84" fill="none" stroke="#bf4520" stroke-width="1"/>
+        <text x="176" y="462" fill="#bf4520" font-size="10" font-weight="600" font-family="'Geist Mono', monospace" letter-spacing="0.12em">05</text>
+        <text x="204" y="462" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', sans-serif">32 layers of Qwen3.5</text>
+        <text x="204" y="484" fill="#4f5d75" font-size="11" font-family="'Geist Mono', monospace">24 Gated DeltaNet layers read left to right, as trained · every 4th is full attention</text>
+        <text x="204" y="502" fill="#bf4520" font-size="11" font-family="'Geist Mono', monospace">8 full-attention layers: bidirectional mask in the split kernel; packed questions stay apart</text>
+        <rect x="804" y="448" width="64" height="18" rx="2" fill="transparent" stroke="rgba(191,69,32,0.60)" stroke-width="0.8"/>
+        <text x="836" y="460.5" fill="#bf4520" font-size="9.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">OUR MASK</text>
+
+        <!-- 06 GPU -->
+        <rect x="160" y="516" width="720" height="84" fill="#ececec"/>
+        <text x="176" y="546" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" letter-spacing="0.12em">06</text>
+        <text x="204" y="546" fill="#2d3142" font-size="16" font-weight="600" font-family="'Geist', sans-serif">GPU · Strix Halo, gfx1151</text>
+        <text x="204" y="568" fill="#4f5d75" font-size="11" font-family="'Geist Mono', monospace">T-Decision-1-9B Q4_K_M weights · weight matmuls take three quarters of read time</text>
+        <text x="204" y="586" fill="#4f5d75" font-size="11" font-family="'Geist Mono', monospace">out: a vocabulary-wide logit row → log-softmax → label probabilities</text>
+        <rect x="748" y="532" width="120" height="18" rx="2" fill="transparent" stroke="rgba(45,49,66,0.22)" stroke-width="0.8" stroke-dasharray="3,2"/>
+        <text x="808" y="544.5" fill="#5a6580" font-size="9.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">HARDWARE, WEIGHTS</text>
+
+        <!-- Legend -->
+        <line x1="40" y1="644" x2="1000" y2="644" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <text x="40" y="660" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" letter-spacing="0.16em">LEGEND</text>
+        <rect x="40" y="672" width="16" height="12" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <text x="64" y="682" fill="#4f5d75" font-size="10.5" font-family="'Geist', sans-serif">Key change: the mask</text>
+        <rect x="216" y="672" width="24" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.45)" stroke-width="0.8"/>
+        <text x="248" y="682" fill="#4f5d75" font-size="10.5" font-family="'Geist', sans-serif">Ours or changed by us</text>
+        <rect x="408" y="672" width="24" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.22)" stroke-width="0.8" stroke-dasharray="3,2"/>
+        <text x="440" y="682" fill="#4f5d75" font-size="10.5" font-family="'Geist', sans-serif">Upstream, unchanged</text>
+        <line x1="592" y1="678" x2="620" y2="678" stroke="#2e5aa8" stroke-width="1.4" marker-end="url(#arrow-link)"/>
+        <text x="628" y="682" fill="#4f5d75" font-size="10.5" font-family="'Geist', sans-serif">Question down</text>
+        <line x1="752" y1="678" x2="780" y2="678" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#arrow)"/>
+        <text x="788" y="682" fill="#4f5d75" font-size="10.5" font-family="'Geist', sans-serif">Logits up</text>
+      </svg>
+    </div>
+
+    <div class="cards">
+      <div class="card">
+        <p class="eyebrow">What we built on Loom</p>
+        <div class="card-header"><span class="card-dot coral"></span><h3>What Loom lacked for this model</h3></div>
+        <ul>
+          <li><b>Bidirectional attention.</b> Loom's attention was causal only; the model was trained to see the whole question. We put the mask in the split kernel. Without it, one answer in four changes.</li>
+          <li><b>Probabilities.</b> Loom's server returns no logprobs. We read the logit row through the embedding library, ported to SDK 0.3.0.</li>
+          <li><b>The judge's weights.</b> The newer GGUF converter fuses tensors differently and the head is BF16; the model did not load without three fixes to the build.</li>
+          <li><b>Several questions per pass</b> and <b>memory</b>: an unused buffer dropped, workspace handed back after each pass.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="card-header"><span class="card-dot ink"></span><h3>Numbers</h3></div>
+        <ul>
+          <li>Answer time p95 through the adapter: 2.97&nbsp;s on llama.cpp → 1.84&nbsp;s</li>
+          <li>Agreement with the reference: within the gap between two correct llama.cpp builds — p95 difference 0.037 against a bar of&nbsp;0.041</li>
+          <li>Memory: under 9&nbsp;GiB (llama.cpp: 9.7)</li>
+          <li>Packed questions: byte-identical to one at a time</li>
+          <li>Questions over 6,144&nbsp;tokens: refused with 413</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="card-header"><span class="card-dot muted"></span><h3>Rollback</h3></div>
+        <p>Keep the previous judge's image and weights on the machine. Rolling back is removing the Loom container and starting the previous one on the same port.</p>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>T-Decision-1-9B on AMD Loom · Strix Halo</span>
+      <span>t-decision-on-loom</span>
+    </div>
+  </div>
+</body>
+</html>

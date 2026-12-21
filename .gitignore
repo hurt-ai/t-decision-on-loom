@@ -1,0 +1,10 @@
+model/
+lib/
+pkg/
+src/
+build-tree/
+.venv/
+__pycache__/
+.pytest_cache/
+lab/questions/questions.jsonl
+lab/questions/labels.jsonl
